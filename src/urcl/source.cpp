@@ -467,7 +467,7 @@ std::optional<lsp::Location> urcl::source::getDefinitionRange(const lsp::Positio
             int newToken = iFindNthOperand(code[line], 0);
             if (newToken < 0) return {};
             unsigned int newColumn = idxToColumn(code[line], newToken);
-            return {{lsp::FileUri::fromPath(file.string()), {{line, newColumn}, {line, static_cast<uint>(newColumn + util::utf8len(code[line][newToken].original.c_str()))}}}};
+            return {{lsp::Uri::fileUriFromPath(file.string()), {{line, newColumn}, {line, static_cast<uint>(newColumn + util::utf8len(code[line][newToken].original.c_str()))}}}};
         }
         case (urcl::token::constant): {
             std::string copy = util::strToUpper(token.original.substr(1));
@@ -487,7 +487,7 @@ std::optional<lsp::Location> urcl::source::getDefinitionRange(const lsp::Positio
             int newToken = iFindNthOperand(newSrc->code[line], 1);
             if (newToken < 0) return {};
             unsigned int newColumn = idxToColumn(newSrc->code[line], newToken);
-            return {{lsp::FileUri::fromPath(newFile.string()), {{line, newColumn}, {line, static_cast<uint>(newColumn + util::utf8len(newSrc->code[line][newToken].original.c_str()))}}}};
+            return {{lsp::Uri::fileUriFromPath(newFile.string()), {{line, newColumn}, {line, static_cast<uint>(newColumn + util::utf8len(newSrc->code[line][newToken].original.c_str()))}}}};
         }
         case (urcl::token::symbol): {
             if (!symbolDefs.contains(token.original)) return {};
@@ -502,7 +502,7 @@ std::optional<lsp::Location> urcl::source::getDefinitionRange(const lsp::Positio
             int newToken = iFindNthOperand(newSrc->code[line], 0);
             if (newToken < 0) return {};
             unsigned int newColumn = idxToColumn(newSrc->code[line], newToken);
-            return {{lsp::FileUri::fromPath(newFile.string()), {{line, newColumn}, {line, static_cast<uint>(newColumn + util::utf8len(newSrc->code[line][newToken].original.c_str()))}}}};
+            return {{lsp::Uri::fileUriFromPath(newFile.string()), {{line, newColumn}, {line, static_cast<uint>(newColumn + util::utf8len(newSrc->code[line][newToken].original.c_str()))}}}};
         }
         default:
             return {};
@@ -1326,7 +1326,7 @@ std::vector<lsp::Location> urcl::source::getReferences(const lsp::Position& posi
     if (token.type == urcl::token::label) return result;
 
     for (const std::pair<const std::filesystem::path, urcl::source>& include : includes) {
-        lsp::DocumentUri newUri = lsp::FileUri::fromPath(include.first.string());
+        lsp::DocumentUri newUri = lsp::Uri::fileUriFromPath(include.first.string());
         const urcl::source& included = include.second;
         for (unsigned int j = 0; j < included.code.size(); ++j) {
             const std::vector<urcl::token>& line = included.code[j];

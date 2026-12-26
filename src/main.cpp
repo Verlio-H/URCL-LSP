@@ -1,12 +1,13 @@
 #include <lsp/messages.h>
 #include <lsp/connection.h>
-#include <lsp/io/standardio.h>
-#include <lsp/messagehandler.h>
+#include <lsp/io/standard_io.h>
+#include <lsp/server_endpoint.h>
 #include <lsp/types.h>
 
 #include <stdio.h>
 #include <string.h>
 #include <string_view>
+#include <sstream>
 //#include <ranges>
 
 #include "urcl/source.h"
@@ -62,11 +63,8 @@ std::vector<std::string> replaceRange(const std::vector<std::string> &str, lsp::
     return result;
 }
 
-bool running = false;
-
 int main(int argc, char *argv[]) {
-    lsp::Connection connection = lsp::Connection(lsp::io::standardIO());
-    lsp::MessageHandler messageHandler = lsp::MessageHandler(connection);
+    lsp::ServerEndpoint messageHandler = lsp::ServerEndpoint(lsp::io::standardIO());
     std::unordered_map<std::filesystem::path, urcl::source> code;
     std::unordered_map<std::filesystem::path, urcl::config> config;
     std::unordered_map<std::filesystem::path, std::vector<std::string>> documents;
@@ -78,8 +76,8 @@ int main(int argc, char *argv[]) {
         }
     }
 
-    messageHandler.add<lsp::requests::Initialize>(
-        [escaped](lsp::requests::Initialize::Params&&) {
+    messageHandler.onInitialize(
+        [escaped](lsp::InitializeParams&&) {
             return lsp::requests::Initialize::Result{
                 .capabilities = {
                     .positionEncoding = lsp::PositionEncodingKind::UTF16,
@@ -91,14 +89,14 @@ int main(int argc, char *argv[]) {
                     .foldingRangeProvider = true,
                     .semanticTokensProvider = lsp::SemanticTokensOptions(false, {{"keyword", "variable", "number", "function", "comment", "class", "operator", "macro", "string", escaped, "operator", "namespace"}, {}}, false, true)
                 },
-                .serverInfo = lsp::InitializeResultServerInfo{
+                .serverInfo = lsp::ServerInfo{
                     .name    = "URCL Language Server",
                     .version = "1.0.0"
                 }
             };
         }
-    ).add<lsp::notifications::TextDocument_DidOpen>(
-        [&code, &config, &documents](lsp::notifications::TextDocument_DidOpen::Params&& params) {
+    ).onTextDocumentDidOpen(
+        [&code, &config, &documents](lsp::DidOpenTextDocumentParams&& params) {
             std::vector<std::string> document = splitString(params.textDocument.text);
             std::filesystem::path str = params.textDocument.uri.path();
             config.emplace(str, str);
@@ -108,15 +106,15 @@ int main(int argc, char *argv[]) {
             code[str].updateErrors(config[str]);
             documents[str] = std::move(document);
         }
-    ).add<lsp::notifications::TextDocument_DidClose>(
-        [&code, &config, &documents](lsp::notifications::TextDocument_DidClose::Params&& params) {
+    ).onTextDocumentDidClose(
+        [&code, &config, &documents](lsp::DidCloseTextDocumentParams&& params) {
             std::filesystem::path str = params.textDocument.uri.path();
             code.erase(str);
             config.erase(str);
             documents.erase(str);
         }
-    ).add<lsp::notifications::TextDocument_DidSave>(
-        [&code, &config, &documents, &messageHandler](lsp::notifications::TextDocument_DidSave::Params&& params) {
+    ).onTextDocumentDidSave(
+        [&code, &config, &documents, &messageHandler](lsp::DidSaveTextDocumentParams&& params) {
             std::filesystem::path str = params.textDocument.uri.path();
             config[str] = str;
 
@@ -124,15 +122,15 @@ int main(int argc, char *argv[]) {
             code[str].updateReferences(code, config[str]);
             code[str].updateDefinitions(str, config[str]);
             code[str].updateErrors(config[str]);
-            lsp::notifications::TextDocument_PublishDiagnostics::Params errorParam{params.textDocument.uri, code[str].getDiagnostics()};
-            messageHandler.sendNotification<lsp::notifications::TextDocument_PublishDiagnostics>(std::move(errorParam));
+            lsp::PublishDiagnosticsParams errorParam{params.textDocument.uri, code[str].getDiagnostics()};
+            messageHandler.textDocumentPublishDiagnostics(std::move(errorParam));
         }
-    ).add<lsp::notifications::TextDocument_DidChange>(
-        [&code, &config, &documents](lsp::notifications::TextDocument_DidChange::Params&& params) {
+    ).onTextDocumentDidChange(
+        [&code, &config, &documents](lsp::DidChangeTextDocumentParams&& params) {
             for (lsp::TextDocumentContentChangeEvent change : params.contentChanges) {
                 std::filesystem::path str = params.textDocument.uri.path();
-                if (std::holds_alternative<lsp::TextDocumentContentChangeEvent_Text>(change)) {
-                    lsp::TextDocumentContentChangeEvent_Text fullChange = std::get<lsp::TextDocumentContentChangeEvent_Text>(change);
+                if (std::holds_alternative<lsp::TextDocumentContentChangeWholeDocument>(change)) {
+                    auto fullChange = std::get<lsp::TextDocumentContentChangeWholeDocument>(change);
                     std::vector<std::string> document = splitString(fullChange.text);
                     code[str] = urcl::source(document, config[str]);
                     code[str].updateReferences(code, config[str]);
@@ -140,7 +138,7 @@ int main(int argc, char *argv[]) {
                     code[str].updateErrors(config[str]);
                     documents[str] = std::move(document);
                 } else {
-                    lsp::TextDocumentContentChangeEvent_Range_Text rangeChange = std::get<lsp::TextDocumentContentChangeEvent_Range_Text>(change);
+                    auto rangeChange = std::get<lsp::TextDocumentContentChangePartial>(change);
                     std::vector<std::string> newContents = splitString(rangeChange.text);
                     documents[str] = replaceRange(documents[str], rangeChange.range, newContents);
                     code[str] = urcl::source(documents[str], config[str]);
@@ -150,19 +148,19 @@ int main(int argc, char *argv[]) {
                 }
             }
         }
-    ).add<lsp::requests::TextDocument_SemanticTokens_Full>(
-        [&code, &messageHandler](lsp::requests::TextDocument_SemanticTokens_Full::Params&& params) {
+    ).onTextDocumentSemanticTokensFull(
+        [&code, &messageHandler](lsp::SemanticTokensParams&& params) {
             std::filesystem::path str = params.textDocument.uri.path();
             std::vector<uint> tokens = code[str].getTokens();
 
-            lsp::notifications::TextDocument_PublishDiagnostics::Params errorParam{params.textDocument.uri, code[str].getDiagnostics()};
-            messageHandler.sendNotification<lsp::notifications::TextDocument_PublishDiagnostics>(std::move(errorParam));
-            return lsp::requests::TextDocument_SemanticTokens_Full::Result {{tokens}};
+            lsp::PublishDiagnosticsParams errorParam{params.textDocument.uri, code[str].getDiagnostics()};
+            messageHandler.textDocumentPublishDiagnostics(std::move(errorParam));
+            return lsp::requests::TextDocumentSemanticTokensFull::Result {{tokens}};
         }
-    ).add<lsp::requests::TextDocument_Definition>(
-        [&code](lsp::requests::TextDocument_Definition::Params&& params) {
+    ).onTextDocumentDefinition(
+        [&code](lsp::DefinitionParams&& params) {
             std::filesystem::path str = params.textDocument.uri.path();
-            lsp::requests::TextDocument_Definition::Result result;
+            lsp::requests::TextDocumentDefinition::Result result;
             std::optional<lsp::Location> loc = code[str].getDefinitionRange(params.position, str);
             if (!loc.has_value()) {
                 result = nullptr;
@@ -176,44 +174,39 @@ int main(int argc, char *argv[]) {
             result.emplace({std::vector<lsp::LocationLink>{lsp::LocationLink{loc->uri, loc->range, loc->range, {sourceRange}}}});
             return result;
         }
-    ).add<lsp::requests::TextDocument_FoldingRange>(
-        [&code](lsp::requests::TextDocument_FoldingRange::Params&& params) {
+    ).onTextDocumentFoldingRange(
+        [&code](lsp::FoldingRangeParams&& params) {
             std::filesystem::path str = params.textDocument.uri.path();
-            return lsp::requests::TextDocument_FoldingRange::Result{code[str].getFoldingRanges()};
+            return lsp::requests::TextDocumentFoldingRange::Result{code[str].getFoldingRanges()};
         }
-    ).add<lsp::requests::TextDocument_Completion>(
-        [&code, &config](lsp::requests::TextDocument_Completion::Params&& params) {
+    ).onTextDocumentCompletion(
+        [&code, &config](lsp::CompletionParams&& params) {
             std::filesystem::path str = params.textDocument.uri.path();
 
             std::vector<lsp::CompletionItem> result = code[str].getCompletion(params.position, config[str]);
-            return lsp::requests::TextDocument_Completion::Result{result};
+            return lsp::requests::TextDocumentCompletion::Result{result};
         }
-    ).add<lsp::requests::TextDocument_Hover>(
-        [&code, &config](lsp::requests::TextDocument_Hover::Params&& params) {
+    ).onTextDocumentHover(
+        [&code, &config](lsp::HoverParams&& params) {
             std::filesystem::path str = params.textDocument.uri.path();
             std::optional<std::string> hover = code[str].getHover(params.position, config[str]);
-            if (!hover.has_value()) return lsp::requests::TextDocument_Hover::Result{};
-            return lsp::requests::TextDocument_Hover::Result{{hover->data(), code[str].getTokenRange(params.position)}};
+            if (!hover.has_value()) return lsp::requests::TextDocumentHover::Result{};
+            return lsp::requests::TextDocumentHover::Result{{hover->data(), code[str].getTokenRange(params.position)}};
         }
-    ).add<lsp::requests::TextDocument_References>(
-        [&code](lsp::requests::TextDocument_References::Params&& params) {
+    ).onTextDocumentReferences(
+        [&code](lsp::ReferenceParams&& params) {
             std::filesystem::path str = params.textDocument.uri.path();
-            return lsp::requests::TextDocument_References::Result{code[str].getReferences(params.position, params.textDocument.uri)};
+            return lsp::requests::TextDocumentReferences::Result{code[str].getReferences(params.position, params.textDocument.uri)};
         }
-    ).add<lsp::requests::Shutdown>(
+    ).onShutdown(
         [](){
             return lsp::requests::Shutdown::Result();
         }
-    ).add<lsp::notifications::Exit>(
+    ).onExit(
         [](){
-            running = false;
         }
     );
     
-    running = true;
-    while (running) {
-        messageHandler.processIncomingMessages();
-    }
-
+    messageHandler.runMessageLoop();
     return 0;
 }
