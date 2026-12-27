@@ -23,8 +23,8 @@ jobs:
         c_compiler: [gcc, clang]
         include:
           - os: windows-latest
-            c_compiler: cl
-            cpp_compiler: cl
+            c_compiler: clang
+            cpp_compiler: clang++
           - os: macos-latest
             c_compiler: clang
             cpp_compiler: clang++
@@ -44,19 +44,23 @@ jobs:
     - name: msys2 Setup
       if: runner.os == 'Windows'
       uses: msys2/setup-msys2@v2
+      id: msys2
       with:
+        msystem: UCRT64
         update: true
         install:
-          mingw-w64-x86_64-toolchain
-          mingw-w64-x86_64-ninja
+          mingw-w64-ucrt-x86_64-toolchain
           mingw-w64-ucrt-x86_64-clang
-          mingw-w64-ucrt-x86_64-lld
+          mingw-w64-ucrt-x86_64-ninja
           
     - name: Move MinGW to PATH
       shell: bash
+      env:
+        MSYS2_LOC: ${{ steps.msys2.outputs.msys2-location }}
       run: |
         if [ "$RUNNER_OS" == "Windows" ]; then
-          echo "D:/a/_temp/msys64/mingw64/bin" >> $GITHUB_PATH
+          UCRT64_BIN="$(cygpath -w "$(cygpath -u "$MSYS2_LOCATION")/ucrt64/bin")"
+          echo "$UCRT64_BIN" >> "$GITHUB_PATH"
         fi
       
     - uses: actions/checkout@v4
@@ -72,7 +76,7 @@ jobs:
       if: runner.os == 'Windows'
       run: >
         cmake -G "Ninja"
-        cmake -B ${{ steps.strings.outputs.build-output-dir }}
+        -B ${{ steps.strings.outputs.build-output-dir }}
         -DCMAKE_CXX_COMPILER=${{ matrix.cpp_compiler }}
         -DCMAKE_C_COMPILER=${{ matrix.c_compiler }}
         -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
