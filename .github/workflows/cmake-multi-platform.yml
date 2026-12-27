@@ -56,29 +56,23 @@ jobs:
       
     - uses: actions/checkout@v4
 
-    - name: Set reusable strings
-      # Turn repeated input strings (such as the build output directory) into step outputs. These step outputs can be used throughout the workflow file.
-      id: strings
-      shell: bash
-      run: |
-        echo "build-output-dir=${{ github.workspace }}/build" >> "$GITHUB_OUTPUT"
-
     - name: Configure CMake Windows
       if: runner.os == 'Windows'
       shell: msys2 {0}
-      run: >
-        cmake -G "Ninja"
-        -B ${{ steps.strings.outputs.build-output-dir }}
-        -DCMAKE_CXX_COMPILER=${{ matrix.cpp_compiler }}
-        -DCMAKE_C_COMPILER=${{ matrix.c_compiler }}
-        -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
-        -S .
+      run: |
+        cd "$(cygpath -u "$GITHUB_WORKSPACE")"
+        cmake -G "Ninja" \
+        -B build \
+        -DCMAKE_CXX_COMPILER=${{ matrix.cpp_compiler }} \
+        -DCMAKE_C_COMPILER=${{ matrix.c_compiler }} \
+        -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
+        -S . \
         -DCMAKE_CXX_FLAGS="--static"
       
     - name: Configure CMake non Windows
       if: runner.os != 'Windows'
       run: >
-        cmake -B ${{ steps.strings.outputs.build-output-dir }}
+        cmake -B build
         -DCMAKE_CXX_COMPILER=${{ matrix.cpp_compiler }}
         -DCMAKE_C_COMPILER=${{ matrix.c_compiler }}
         -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
@@ -87,7 +81,9 @@ jobs:
     - name: Build Windows
       if: runner.os == 'Windows'
       shell: msys2 {0}
-      run: cmake --build build --verbose
+      run: |
+        cd "$(cygpath -u "$GITHUB_WORKSPACE")"
+        cmake --build build --verbose
 
     - name: Build Linux/macOS
       if: runner.os != 'Windows'
