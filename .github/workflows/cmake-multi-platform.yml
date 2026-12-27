@@ -46,13 +46,12 @@ jobs:
       uses: msys2/setup-msys2@v2
       id: msys2
       with:
-        msystem: UCRT64
+        msystem: CLANG64
         update: true
         install:
-          mingw-w64-ucrt-x86_64-toolchain
-          mingw-w64-ucrt-x86_64-clang
-          mingw-w64-ucrt-x86_64-ninja
-          mingw-w64-ucrt-x86_64-cmake
+          mingw-w64-clang-x86_64-toolchain
+          mingw-w64-clang-x86_64-ninja
+          mingw-w64-clang-x86_64-cmake
       
     - uses: actions/checkout@v4
 
@@ -67,7 +66,7 @@ jobs:
         -DCMAKE_C_COMPILER=${{ matrix.c_compiler }} \
         -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
         -S . \
-        -DCMAKE_CXX_FLAGS="--static"
+        -DCMAKE_EXE_LINKER_FLAGS:STRING=-static
       
     - name: Configure CMake non Windows
       if: runner.os != 'Windows'
